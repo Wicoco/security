@@ -197,7 +197,7 @@ const authorize = (requiredPermission = null) => {
 // Routes
 
 // Health
-app.get("/health", (_, res) => res.json({ test: "hello world" }));
+app.get("/health", (_, res) => res.json({ test: "coucou le monde !" }));
 
 // Register
 app.post("/register", async (req, res) => {
