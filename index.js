@@ -28,11 +28,11 @@ const SHOPIFY_API_VERSION = process.env.SHOPIFY_API_VERSION || "2024-10";
 // VARS //
 let DEFAULT_ROLE_ID = null;
 
-// --- Ensure default roles exist and load DEFAULT_ROLE_ID --- //
+// Ensure default roles exist and load DEFAULT_ROLE_ID //
 async function ensureRolesAndLoadDefault() {
   try {
     // insert defaults if missing
-    (await supabase.rpc) ? null : null; // noop (compat placeholder)
+    (await supabase.rpc) ? null : null;
     await supabase
       .from("roles")
       .insert(
@@ -92,13 +92,12 @@ async function ensureRolesAndLoadDefault() {
     } else {
       DEFAULT_ROLE_ID = data.id;
     }
-    console.log("🧩 Rôle par défaut USER chargé :", DEFAULT_ROLE_ID);
+    console.log(" Rôle par défaut USER chargé :", DEFAULT_ROLE_ID);
   } catch (err) {
     console.error("Erreur ensureRolesAndLoadDefault :", err);
   }
 }
 
-// lancer au démarrage (ne bloque pas le serveur si erreur)
 ensureRolesAndLoadDefault();
 
 // Middleware d’auth & authorizer
@@ -525,8 +524,7 @@ app.post(
   }
 );
 
-// Webhook Shopify (sales) — raw body required for HMAC verification
-// Note: for local testing you can set DISABLE_WEBHOOK_HMAC=true in .env to bypass signature check
+// Webhook Shopify (sales)
 app.post(
   "/webhooks/shopify-sales",
   express.raw({ type: "application/json" }),
