@@ -415,30 +415,28 @@ app.delete("/api-keys/:id", authorize(), async (req, res) => {
   }
 });
 
-// Create product (Shopify) — supports image upload for PREMIUM/ADMIN
+// Create product (Shopify) — supports upload or Supabase public image URL
 app.post(
   "/products",
   authorize("can_post_products"),
   upload.single("image"),
   async (req, res) => {
     try {
-      const { nom, prix } = req.body;
+      const { nom, prix, imageUrl: providedImageUrl } = req.body;
       if (!nom || !prix)
         return res.status(400).json({ error: "Nom et prix requis" });
 
       const role = req.user.roles;
       let imageUrl = null;
 
-      // upload image to supabase storage if provided and permitted
+      // Si l'utilisateur fournit une image en upload
       if (req.file) {
         if (!role.can_post_product_image)
           return res
             .status(403)
             .json({ error: "Votre rôle ne permet pas d'envoyer une image" });
 
-        const filename = `${req.user.id}/${Date.now()}_${
-          req.file.originalname
-        }`;
+        const filename = `${req.user.id}/${Date.now()}_${req.file.originalname}`;
         const { data: upData, error: upError } = await supabase.storage
           .from(STORAGE_BUCKET)
           .upload(filename, req.file.buffer, {
@@ -448,20 +446,22 @@ app.post(
 
         if (upError) {
           console.error("Upload image error:", upError);
-          return res
-            .status(500)
-            .json({ error: "Erreur upload image", details: upError.message });
+          return res.status(500).json({
+            error: "Erreur upload image",
+            details: upError.message,
+          });
         }
 
-        // public URL
         imageUrl = `${process.env.SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${upData.path}`;
       }
 
-      // create product on Shopify
-      const shopifyUrl = `${process.env.SHOPIFY_STORE_URL.replace(
-        /\/$/,
-        ""
-      )}/admin/api/${SHOPIFY_API_VERSION}/products.json`;
+      // Si aucune image uploadée, mais une URL publique est fournie
+      else if (providedImageUrl && providedImageUrl.startsWith("http")) {
+        imageUrl = providedImageUrl;
+      }
+
+      // Création du produit sur Shopify
+      const shopifyUrl = `${process.env.SHOPIFY_STORE_URL.replace(/\/$/, "")}/admin/api/${SHOPIFY_API_VERSION}/products.json`;
       const response = await fetch(shopifyUrl, {
         method: "POST",
         headers: {
@@ -477,22 +477,41 @@ app.post(
         }),
       });
 
-      const shopifyData = await response.json();
+      const rawText = await response.text();
+      if (!rawText) {
+        console.error("Shopify API returned empty body");
+        return res.status(500).json({
+          error: "Shopify API: corps de réponse vide",
+          details: `Status: ${response.status}`,
+        });
+      }
+
+      let shopifyData;
+      try {
+        shopifyData = JSON.parse(rawText);
+      } catch (e) {
+        console.error("Shopify API non-JSON response:", rawText);
+        return res.status(500).json({
+          error: "Shopify a renvoyé une réponse non JSON",
+          details: rawText.slice(0, 400),
+        });
+      }
 
       if (!response.ok) {
         console.error("Shopify API error:", shopifyData);
-        return res
-          .status(500)
-          .json({ error: "Erreur Shopify", details: shopifyData });
+        return res.status(500).json({
+          error: "Erreur Shopify",
+          details: shopifyData,
+        });
       }
 
       const shopifyProduct = shopifyData.product;
       if (!shopifyProduct)
-        return res
-          .status(500)
-          .json({ error: "Réponse Shopify invalide", details: shopifyData });
+        return res.status(500).json({
+          error: "Réponse Shopify invalide",
+          details: shopifyData,
+        });
 
-      // save in supabase products table
       const { data: product, error: dbError } = await supabase
         .from("products")
         .insert([
